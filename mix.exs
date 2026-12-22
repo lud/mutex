@@ -2,7 +2,7 @@ defmodule Mutex.Mixfile do
   use Mix.Project
 
   @source_url "https://github.com/lud/mutex"
-  @version "4.1.0"
+  @version "4.1.1"
 
   def project do
     [
@@ -64,11 +64,10 @@ defmodule Mutex.Mixfile do
 
   defp versioning do
     [
-      annotate: true,
       before_commit: [
         &update_readme/1,
         {:add, "README.md"},
-        &gen_changelog/1,
+        &gen_changelog/2,
         {:add, "CHANGELOG.md"}
       ]
     ]
@@ -79,8 +78,10 @@ defmodule Mutex.Mixfile do
     :ok
   end
 
-  defp gen_changelog(vsn) do
-    case System.cmd("git", ["cliff", "--tag", vsn, "-o", "CHANGELOG.md"], stderr_to_stdout: true) do
+  defp gen_changelog(vsn, info) do
+    args = ["cliff", "--tag", vsn, "--with-tag-message", info.annotation, "-o", "CHANGELOG.md"]
+
+    case System.cmd("git", args, stderr_to_stdout: true) do
       {_, 0} -> IO.puts("Updated CHANGELOG.md with #{vsn}")
       {out, _} -> {:error, "Could not update CHANGELOG.md:\n\n #{out}"}
     end

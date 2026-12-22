@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.1.1] - 2026-12-22
+
+### 🐛 Bug Fixes
+
+- Keeps owned keys on await timeout and unblocks awaiting heirs
+- Optimization to skip dead waiters on lock release
+
+### ⚙️ Miscellaneous Tasks
+
+- Limit justfile verbosity on mix.deps
+
 ## [4.1.0] - 2026-07-15
 
 ### 🚀 Features
@@ -106,7 +117,7 @@ All notable changes to this project will be documented in this file.
 
 ### ⚙️ Miscellaneous Tasks
 
-- Upgrade to elixir version 1.15
+- Upgrade to elixir version 1.15 – by lud-wj
 
 ## [1.0.2] - 2018-03-02
 
