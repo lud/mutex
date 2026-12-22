@@ -145,7 +145,82 @@ defmodule Mutex.Test.Utils do
     waiters
     |> Map.get(key, :queue.new())
     |> :queue.to_list()
-    |> Enum.any?(fn {waiter_pid, _wref} -> waiter_pid == pid end)
+    |> Enum.any?(fn {{waiter_pid, _tag}, _wait_ref} -> waiter_pid == pid end)
+  end
+
+  # Blocks until the given pid waits in the mutex: it is blocked in a call of
+  # the library and stays blocked after the mutex handled all the messages sent
+  # before. Unlike `wait_for_waiting_pid/4` it only observes the waiting
+  # process, never the mutex state, so it also works while the mutex is
+  # suspended. The key is only used in the failure message. The waiter must
+  # reach that point without calling the mutex for another key in between, or
+  # after a call that the mutex answers.
+  def wait_for_blocked_pid(mutex, key, pid, attempts \\ 50)
+
+  def wait_for_blocked_pid(_mutex, key, pid, 0) do
+    ExUnit.Assertions.flunk("process #{inspect(pid)} was not waiting for key #{inspect(key)}")
+  end
+
+  def wait_for_blocked_pid(mutex, key, pid, attempts) do
+    if blocked_in_library_call?(pid) and blocked_across_barrier?(mutex, pid) do
+      :ok
+    else
+      Process.sleep(10)
+      wait_for_blocked_pid(mutex, key, pid, attempts - 1)
+    end
+  end
+
+  # Reading the stacktrace runs a signal in the target process, which costs it
+  # reductions. It must be read before taking a snapshot.
+  defp blocked_in_library_call?(pid) do
+    case Process.info(pid, :current_stacktrace) do
+      {:current_stacktrace, stack} -> Enum.any?(stack, fn {mod, _, _, _} -> library_module?(mod) end)
+      nil -> false
+    end
+  end
+
+  defp library_module?(mod) do
+    {:ok, modules} = :application.get_key(:mutex, :modules)
+    mod in [GenServer, :gen] or (mod in modules and mod != __MODULE__)
+  end
+
+  defp blocked_across_barrier?(mutex, pid) do
+    before = blocked_snapshot(pid)
+    _ = :sys.get_state(mutex)
+    match?([status: :waiting, reductions: _, message_queue_len: 0], before) and blocked_snapshot(pid) == before
+  end
+
+  # Status, reductions and mailbox length of a process. Reading them does not
+  # change them: two equal snapshots tell the process did not run in between.
+  def blocked_snapshot(pid) do
+    Process.info(pid, [:status, :reductions, :message_queue_len])
+  end
+
+  # Records the messages received by the process from now on, until
+  # `received_messages/1` is called.
+  def trace_messages(pid) do
+    1 = :erlang.trace(pid, true, [:receive])
+    :ok
+  end
+
+  # Stops recording the messages received by the process, and returns them.
+  def received_messages(pid) do
+    1 = :erlang.trace(pid, false, [:receive])
+    ref = :erlang.trace_delivered(pid)
+
+    receive do
+      {:trace_delivered, ^pid, ^ref} -> collect_traced_messages(pid, [])
+    after
+      5000 -> exit(:timeout)
+    end
+  end
+
+  defp collect_traced_messages(pid, acc) do
+    receive do
+      {:trace, ^pid, :receive, msg} -> collect_traced_messages(pid, [msg | acc])
+    after
+      0 -> :lists.reverse(acc)
+    end
   end
 
   @doc """

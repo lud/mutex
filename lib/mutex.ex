@@ -83,7 +83,7 @@ defmodule Mutex do
   """
   @spec lock(name :: name, key :: key) :: {:ok, Lock.t()} | {:error, LockError.t()}
   def lock(mutex, key) do
-    case GenServer.call(mutex, {:lock, key, false}) do
+    case GenServer.call(mutex, {:lock, key, nil}) do
       :ok -> {:ok, key_to_lock(key)}
       {:error, {:locked, _} = cause} -> {:error, %LockError{key: key, cause: cause}}
     end
@@ -134,13 +134,17 @@ defmodule Mutex do
   end
 
   def await(mutex, key, timeout) do
-    case GenServer.call(mutex, {:lock, key, true}, timeout) do
+    await(mutex, key, timeout, make_ref())
+  end
+
+  defp await(mutex, key, timeout, wait_ref) do
+    case GenServer.call(mutex, {:lock, key, wait_ref}, timeout) do
       :ok -> key_to_lock(key)
       {:error, :self_deadlock} -> raise LockError, cause: :self_deadlock, key: key
     end
   catch
-    :exit, {:timeout, {GenServer, :call, [_, {:lock, ^key, true}, _]}} = reason ->
-      GenServer.cast(mutex, {:cancel, key, self()})
+    :exit, {:timeout, {GenServer, :call, [_, {:lock, ^key, ^wait_ref}, _]}} = reason ->
+      GenServer.cast(mutex, {:cancel, key, self(), wait_ref})
       exit(reason)
   end
 
@@ -200,7 +204,7 @@ defmodule Mutex do
   end
 
   defp safe_await_infinity(mutex, key) do
-    case GenServer.call(mutex, {:lock, key, true}, :infinity) do
+    case GenServer.call(mutex, {:lock, key, make_ref()}, :infinity) do
       :ok -> :ok
       {:error, :self_deadlock} = err -> err
     end
