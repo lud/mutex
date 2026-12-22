@@ -166,6 +166,20 @@ defmodule Mutex.GrantOrderEdgesTest do
       assert_still_waiting([c])
     end
 
+    test "A died while waiting, A and B died, the mutex saw their deaths before the release: release returns with the key already owned by C" do
+      %{lock: lock, a: a, b: b, c: c, wack_c: wack_c} = line_abc(:k)
+      kill(a)
+      kill(b)
+      await_down(a)
+      await_down(b)
+      sync_mutex()
+
+      :ok = Mutex.release(@mut, lock)
+      assert_owner(:k, c)
+
+      assert %Lock{key: :k} = wack_c.()
+    end
+
     test "A died while waiting, the release reaches the mutex before A's death does: the key ends up owned by B" do
       %{lock: lock, a: a, b: b, wack_b: wack_b} = line_abc(:k)
 

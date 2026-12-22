@@ -189,12 +189,22 @@ defmodule Mutex.Server do
 
       {:ok, queue} ->
         {{:value, {{pid, _} = from, wait_ref}}, queue} = :queue.out(queue)
-        waiters = waiters_with_queue(waiters, key, queue)
+        state = %S{state | waiters: waiters_with_queue(waiters, key, queue)}
 
-        state = set_lock(%S{state | waiters: waiters}, key, pid, wait_ref)
-        GenServer.reply(from, :ok)
-        state
+        if maybe_alive?(pid) do
+          state = set_lock(state, key, pid, wait_ref)
+          GenServer.reply(from, :ok)
+          state
+        else
+          rotate_lock(state, key)
+        end
     end
+  end
+
+  # A remote process is considered alive. If it is not, the monitor set when it
+  # is granted the key will pass the key to the next waiter.
+  defp maybe_alive?(pid) do
+    node(pid) != node() or Process.alive?(pid)
   end
 
   defp clear_owner(%S{locks: locks, owns: owns} = state, pid, type) do
